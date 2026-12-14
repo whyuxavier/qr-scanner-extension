@@ -17,7 +17,7 @@ A Chrome and Edge extension that reads QR codes right on the web page. Drag a bo
 
 ## Install (without the Chrome Web Store)
 
-1. Download this repository: **Code → Download ZIP**, then unzip it.
+1. Download `qr-scanner-extension-vX.Y.Z.zip` from the [latest release](https://github.com/whyuxavier/qr-scanner-extension/releases/latest) and unzip it.
 2. Open `chrome://extensions` (or `edge://extensions` in Edge).
 3. Turn on **Developer mode**.
 4. Click **Load unpacked** and choose the unzipped folder (the one with `manifest.json`).

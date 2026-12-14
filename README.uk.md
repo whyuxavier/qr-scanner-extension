@@ -16,7 +16,7 @@
 
 ## Встановлення без магазину розширень
 
-1. Завантажте репозиторій (**Code → Download ZIP**) і розпакуйте.
+1. Завантажте `qr-scanner-extension-vX.Y.Z.zip` з [останнього релізу](https://github.com/whyuxavier/qr-scanner-extension/releases/latest) і розпакуйте.
 2. Відкрийте `chrome://extensions` (або `edge://extensions`).
 3. Увімкніть «Режим розробника».
 4. Натисніть «Завантажити розпаковане» і виберіть розпаковану папку (ту, де лежить `manifest.json`).
