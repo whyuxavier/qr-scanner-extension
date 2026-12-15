@@ -9,6 +9,7 @@ A Chrome and Edge extension that reads QR codes right on the web page. Drag a bo
 ## Features
 
 - Select a QR code on any page with a rectangle, like a screenshot tool.
+- Works in fullscreen textbooks, PDFs opened in the browser and on zoomed-in pages.
 - The decoded text is copied to the clipboard automatically.
 - The result card has **Open** (for links), **Copy** and **Again** buttons.
 - Three ways to start: the toolbar button, <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>Q</kbd>, or right-click → «Сканувати QR-код».
@@ -37,7 +38,8 @@ To change the shortcut, open `chrome://extensions/shortcuts`.
 
 ## Limitations
 
-- The browser does not allow scanning on its own pages (`chrome://`, `edge://`, the extension stores) and in the built-in PDF viewer.
+- Scanning may not work on the browser's own pages (`chrome://`, `edge://`) and in the extension stores.
+- For files on your computer (`file://`), **Allow access to file URLs** must be on in the extension's details. If it is off, the extension shows what to click.
 - Very small or blurry codes may not be read — zoom the page in and try again.
 
 ## Permissions
@@ -54,6 +56,7 @@ To change the shortcut, open `chrome://extensions/shortcuts`.
 manifest.json   extension settings
 background.js   starts a scan: button, shortcut, right-click menu
 content.js      selection box, decoding, result card
+scan.html       separate tab: used when the page itself cannot be overlaid
 jsQR.js         QR decoder (jsQR 1.4.0, Apache-2.0)
 icons/          extension icons
 ```

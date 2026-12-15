@@ -6,14 +6,16 @@
   const CSS = `
   :host{all:initial}
   *{box-sizing:border-box;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-  .wrap{position:fixed;inset:0;z-index:2147483647;cursor:crosshair;user-select:none;-webkit-user-select:none;touch-action:none}
+  .layer{position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;margin:0;padding:0;border:0;background:none;overflow:hidden;outline:0}
+  .layer::backdrop{background:none}
+  .wrap{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;outline:0;cursor:crosshair;user-select:none;-webkit-user-select:none;touch-action:none}
   .shot{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
   canvas{position:absolute;inset:0;width:100%;height:100%}
   .hint{position:absolute;top:16px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:9px 10px 9px 16px;border-radius:999px;background:#fff;color:#1b1f2a;font-size:14px;font-weight:600;box-shadow:0 6px 24px rgba(20,30,60,.25);cursor:default;white-space:nowrap}
   .hint kbd{font:inherit;font-size:12px;font-weight:600;padding:2px 7px;border-radius:6px;background:#f5f7fb;border:1px solid #e6e8ee;color:#6b7280}
   .x{width:30px;height:30px;border:0;border-radius:50%;background:#f5f7fb;color:#1b1f2a;font-size:15px;cursor:pointer;display:grid;place-items:center}
   .x:hover{background:#e6e8ee}
-  .card{position:absolute;width:min(360px,calc(100vw - 24px));padding:14px;border-radius:16px;background:#fff;color:#1b1f2a;box-shadow:0 12px 40px rgba(20,30,60,.3);cursor:default;animation:in .16s ease-out}
+  .card{position:absolute;width:min(360px,calc(100% - 24px));padding:14px;border-radius:16px;background:#fff;color:#1b1f2a;box-shadow:0 12px 40px rgba(20,30,60,.3);cursor:default;animation:in .16s ease-out}
   @keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
   @media (prefers-reduced-motion:reduce){.card{animation:none}}
   .top{display:flex;align-items:center;gap:8px;margin-bottom:8px}
@@ -28,16 +30,53 @@
   .msg{font-size:14px;color:#6b7280;margin:0}
   `;
 
-  let host = null, root = null, img = null, cv = null, ctx = null, pts = [], drawing = false, busy = false, shotImg = null;
+  let host = null, root = null, cv = null, ctx = null, pts = [], drawing = false, busy = false, shotImg = null;
+  let pageMode = false, onClose = null;
 
   function close() {
     if (host) host.remove();
     host = root = cv = ctx = shotImg = null;
     pts = []; drawing = false; busy = false;
     removeEventListener('keydown', onKey, true);
-    removeEventListener('resize', close);
+    removeEventListener('resize', onResize);
+    document.removeEventListener('fullscreenchange', onResize);
+    if (window.visualViewport) for (const t of ['resize', 'scroll']) visualViewport.removeEventListener(t, fit);
+    if (onClose) { const f = onClose; onClose = null; f() }
   }
   function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }
+
+  // Видима частина екрана: розмір W×H, зсув і масштаб наближення (щипком чи двома пальцями).
+  // Шар тримається саме за неї, тому знімок лежить рівно там, де був код.
+  let W = 0, H = 0, ox = 0, oy = 0, zoom = 1;
+  function fit() {
+    if (!host) return;
+    if (pageMode) {
+      // окрема вкладка: знімок вписуємо у вікно без спотворення
+      const k = Math.min(innerWidth / shotImg.naturalWidth, innerHeight / shotImg.naturalHeight);
+      W = shotImg.naturalWidth * k; H = shotImg.naturalHeight * k;
+      ox = (innerWidth - W) / 2; oy = (innerHeight - H) / 2; zoom = 1;
+    } else {
+      const v = window.visualViewport;
+      W = innerWidth; H = innerHeight;
+      zoom = v ? v.scale : 1; ox = v ? v.offsetLeft : 0; oy = v ? v.offsetTop : 0;
+    }
+    const wrap = root.querySelector('.wrap');
+    wrap.style.width = W + 'px'; wrap.style.height = H + 'px';
+    wrap.style.transform = `translate(${ox}px,${oy}px) scale(${1 / zoom})`;
+    const d = devicePixelRatio || 1, cw = Math.round(W * d), ch = Math.round(H * d);
+    if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch }
+    paint();
+  }
+  // координати вказівника → координати знімка
+  const at = e => [
+    Math.max(0, Math.min(W, (e.clientX - ox) * zoom)),
+    Math.max(0, Math.min(H, (e.clientY - oy) * zoom))
+  ];
+  function onResize() {
+    if (!pageMode) return close();
+    root.querySelectorAll('.card').forEach(c => c.remove());
+    drawing = false; pts = []; fit();
+  }
 
   // рамка: від кута, де натиснули, до поточної точки
   const rectOf = () => pts.length < 2 ? null : {
@@ -68,21 +107,15 @@
     ctx.stroke();
   }
 
-  function fitCanvas() {
-    const d = devicePixelRatio || 1;
-    cv.width = Math.round(innerWidth * d); cv.height = Math.round(innerHeight * d);
-    paint();
-  }
-
   function bbox() {
     const r = rectOf(), pad = 6;
     const x1 = Math.max(0, r.x - pad), y1 = Math.max(0, r.y - pad);
-    const x2 = Math.min(innerWidth, r.x + r.w + pad), y2 = Math.min(innerHeight, r.y + r.h + pad);
+    const x2 = Math.min(W, r.x + r.w + pad), y2 = Math.min(H, r.y + r.h + pad);
     return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
   }
 
   function crop(r, scale) {
-    const k = shotImg.naturalWidth / innerWidth;
+    const k = shotImg.naturalWidth / W;
     const sx = r.x * k, sy = r.y * k, sw = r.w * k, sh = r.h * k;
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(sw * scale)); c.height = Math.max(1, Math.round(sh * scale));
@@ -103,7 +136,7 @@
       } catch (e) {}
     }
     if (typeof jsQR !== 'function') return null;
-    const k = shotImg.naturalWidth / innerWidth, side = Math.max(r.w, r.h) * k;
+    const k = shotImg.naturalWidth / W, side = Math.max(r.w, r.h) * k;
     const scales = side < 200 ? [3, 2, 1] : side > 1400 ? [1400 / side, 1] : [1, 2];
     for (const s of scales) {
       const c = crop(r, s), data = c.getContext('2d').getImageData(0, 0, c.width, c.height);
@@ -128,9 +161,9 @@
   function place(card, r) {
     const cw = card.offsetWidth, ch = card.offsetHeight, m = 12;
     let left = r.x + r.w / 2 - cw / 2, top = r.y + r.h + m;
-    if (top + ch > innerHeight - m) top = r.y - ch - m;
-    if (top < m) top = Math.min(innerHeight - ch - m, Math.max(m, r.y + m));
-    left = Math.max(m, Math.min(innerWidth - cw - m, left));
+    if (top + ch > H - m) top = r.y - ch - m;
+    if (top < m) top = Math.min(H - ch - m, Math.max(m, r.y + m));
+    left = Math.max(m, Math.min(W - cw - m, left));
     card.style.left = left + 'px'; card.style.top = top + 'px';
   }
 
@@ -157,7 +190,7 @@
       const t = document.createElement('div'); t.className = 'txt'; t.textContent = text; card.append(t);
       st.textContent = 'Код прочитано';
       copy(text).then(ok => { st.textContent = ok ? 'Скопійовано' : 'Код прочитано' });
-      if (isUrl(text)) btn('Відкрити', 'pri', () => { chrome.runtime.sendMessage({ type: 'open', url: text.trim() }); close() });
+      if (isUrl(text)) btn('Відкрити', 'pri', async () => { try { await chrome.runtime.sendMessage({ type: 'open', url: text.trim() }) } catch (e) {} close() });
       btn('Копіювати', isUrl(text) ? '' : 'pri', async e => { const b = e.currentTarget; const ok = await copy(text); b.textContent = ok ? '✓ Скопійовано' : 'Не вдалося'; setTimeout(() => b.textContent = 'Копіювати', 1400) });
       btn('Ще раз', '', () => { card.remove(); pts = []; paint() });
     }
@@ -180,15 +213,23 @@
     if (root) showCard(r, text);
   }
 
-  function start(dataUrl) {
+  // opts.page — знімок відкрито в окремій вкладці розширення; opts.onClose — що зробити після закриття
+  async function start(dataUrl, opts = {}) {
     close();
+    const pic = new Image(); pic.className = 'shot'; pic.alt = ''; pic.src = dataUrl;
+    try { await pic.decode() } catch (e) {}
+    if (host) return;
+    pageMode = !!opts.page; onClose = opts.onClose || null;
     host = document.createElement('qr-lens-overlay');
     root = host.attachShadow({ mode: 'closed' });
     const st = document.createElement('style'); st.textContent = CSS;
+    // модальний <dialog> стає над усім, навіть над елементом, розгорнутим на весь екран
+    const layer = document.createElement('dialog'); layer.className = 'layer';
     const wrap = document.createElement('div'); wrap.className = 'wrap';
-    wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Сканування QR-коду');
-    img = document.createElement('img'); img.className = 'shot'; img.alt = ''; img.src = dataUrl;
-    shotImg = img;
+    // фокус одразу на видимій частині — інакше браузер зсуне наближену сторінку до кнопки
+    wrap.tabIndex = -1; wrap.autofocus = true;
+    layer.setAttribute('aria-label', 'Сканування QR-коду');
+    shotImg = pic;
     cv = document.createElement('canvas'); ctx = cv.getContext('2d');
     const hint = document.createElement('div'); hint.className = 'hint';
     hint.innerHTML = '<span>Виділи QR-код рамкою</span><kbd>Esc</kbd>';
@@ -196,27 +237,37 @@
     x.addEventListener('click', close);
     hint.append(x);
     hint.addEventListener('pointerdown', e => e.stopPropagation());
-    wrap.append(img, cv, hint);
-    root.append(st, wrap);
+    wrap.append(pic, cv, hint);
+    layer.append(wrap);
+    root.append(st, layer);
     document.documentElement.append(host);
-    fitCanvas();
+    fit();
+    layer.showModal();
+    layer.addEventListener('cancel', e => { e.preventDefault(); close() });
+    fit();
 
     wrap.addEventListener('pointerdown', e => {
       if (busy || e.button > 0) return;
       root.querySelectorAll('.card').forEach(c => c.remove());
-      drawing = true; pts = [[e.clientX, e.clientY]];
+      drawing = true; pts = [at(e)];
       try { wrap.setPointerCapture(e.pointerId) } catch (_) {}
       e.preventDefault(); paint();
     });
     wrap.addEventListener('pointermove', e => {
       if (!drawing) return;
-      pts[1] = [Math.max(0, Math.min(innerWidth, e.clientX)), Math.max(0, Math.min(innerHeight, e.clientY))]; paint();
+      pts[1] = at(e); paint();
     });
     wrap.addEventListener('pointerup', () => { if (drawing) finish() });
     wrap.addEventListener('pointercancel', () => { drawing = false; pts = []; paint() });
     wrap.addEventListener('contextmenu', e => e.preventDefault());
     addEventListener('keydown', onKey, true);
-    addEventListener('resize', close);
+    // сторінка під шаром не гортається й не змінює масштаб; довгий текст у віконці гортати можна
+    layer.addEventListener('wheel', e => {
+      if (e.ctrlKey || !(e.target.closest && e.target.closest('.txt'))) e.preventDefault();
+    }, { passive: false });
+    addEventListener('resize', onResize);
+    document.addEventListener('fullscreenchange', onResize);
+    if (window.visualViewport) for (const t of ['resize', 'scroll']) visualViewport.addEventListener(t, fit);
   }
 
   window.__qrLens = { start, close };
